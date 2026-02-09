@@ -1,26 +1,389 @@
 @import "tailwindcss";
 
+/* ========================================
+   RETRO WINDOWS 95/98 DESIGN SYSTEM
+   ======================================== */
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Classic Windows Colors */
+  --win-desktop: #008080;
+  --win-gray: #c0c0c0;
+  --win-dark-gray: #808080;
+  --win-light-gray: #dfdfdf;
+  --win-white: #ffffff;
+  --win-black: #000000;
+  --win-navy: #000080;
+  --win-title-active: linear-gradient(90deg, #000080, #1084d0);
+  --win-title-inactive: linear-gradient(90deg, #808080, #b5b5b5);
+  
+  /* 3D Border Colors */
+  --border-light: #ffffff;
+  --border-dark: #808080;
+  --border-darker: #404040;
+  
+  /* Fonts */
+  --font-system: "MS Sans Serif", "Segoe UI", Tahoma, sans-serif;
+  
+  /* Sizes */
+  --taskbar-height: 32px;
+  --titlebar-height: 22px;
+  --icon-size: 32px;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+/* Base Reset */
+* {
+  box-sizing: border-box;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html, body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  height: 100%;
+  width: 100%;
+  font-family: var(--font-system);
+  font-size: 11px;
+  user-select: none;
+  cursor: default;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* ========================================
+   3D BORDER UTILITIES
+   ======================================== */
+
+/* Raised 3D effect (buttons, windows) */
+.border-raised {
+  border: 2px solid;
+  border-color: var(--border-light) var(--border-darker) var(--border-darker) var(--border-light);
+  box-shadow: inset 1px 1px 0 var(--win-light-gray), inset -1px -1px 0 var(--border-dark);
+}
+
+/* Sunken 3D effect (input fields, wells) */
+.border-sunken {
+  border: 2px solid;
+  border-color: var(--border-dark) var(--border-light) var(--border-light) var(--border-dark);
+  box-shadow: inset 1px 1px 0 var(--border-darker), inset -1px -1px 0 var(--win-light-gray);
+}
+
+/* Pressed button effect */
+.border-pressed {
+  border: 2px solid;
+  border-color: var(--border-darker) var(--border-light) var(--border-light) var(--border-darker);
+  box-shadow: inset 1px 1px 0 var(--border-dark);
+}
+
+/* ========================================
+   DESKTOP STYLES
+   ======================================== */
+
+.desktop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: var(--taskbar-height);
+  background: var(--win-desktop);
+  overflow: hidden;
+}
+
+.desktop-icons {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 8px;
+  padding: 8px;
+  height: 100%;
+}
+
+/* ========================================
+   DESKTOP ICON STYLES
+   ======================================== */
+
+.desktop-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  width: 70px;
+  cursor: pointer;
+}
+
+.desktop-icon:hover .icon-label,
+.desktop-icon.selected .icon-label {
+  background: var(--win-navy);
+  color: var(--win-white);
+}
+
+.desktop-icon.selected .icon-image {
+  filter: brightness(0.8) sepia(1) hue-rotate(180deg) saturate(4);
+}
+
+.icon-image {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  image-rendering: pixelated;
+}
+
+.icon-label {
+  text-align: center;
+  color: var(--win-white);
+  text-shadow: 1px 1px 1px var(--win-black);
+  padding: 2px 4px;
+  word-break: break-word;
+  font-size: 11px;
+}
+
+/* ========================================
+   TASKBAR STYLES
+   ======================================== */
+
+.taskbar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: var(--taskbar-height);
+  background: var(--win-gray);
+  display: flex;
+  align-items: center;
+  padding: 2px 4px;
+  gap: 4px;
+  border-top: 2px solid var(--border-light);
+}
+
+/* ========================================
+   START BUTTON STYLES
+   ======================================== */
+
+.start-button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: var(--win-gray);
+  font-weight: bold;
+  font-size: 11px;
+  height: 24px;
+  cursor: pointer;
+}
+
+.start-button:active,
+.start-button.active {
+  border-color: var(--border-darker) var(--border-light) var(--border-light) var(--border-darker);
+  box-shadow: inset 1px 1px 0 var(--border-dark);
+  padding: 3px 5px 1px 7px;
+}
+
+.start-button .win-logo {
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+}
+
+/* ========================================
+   TASKBAR ITEMS (Open Windows)
+   ======================================== */
+
+.taskbar-items {
+  display: flex;
+  gap: 2px;
+  flex: 1;
+  overflow: hidden;
+}
+
+.taskbar-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: var(--win-gray);
+  min-width: 120px;
+  max-width: 160px;
+  height: 24px;
+  font-size: 11px;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.taskbar-item.active {
+  border-color: var(--border-darker) var(--border-light) var(--border-light) var(--border-darker);
+  box-shadow: inset 1px 1px 0 var(--border-dark);
+  background: repeating-conic-gradient(var(--win-gray) 0% 25%, var(--win-white) 0% 50%) 50% / 2px 2px;
+}
+
+.taskbar-item .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* ========================================
+   SYSTEM TRAY STYLES
+   ======================================== */
+
+.system-tray {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px;
+  height: 24px;
+  margin-left: auto;
+}
+
+.system-clock {
+  font-size: 11px;
+  font-family: var(--font-system);
+  padding: 0 4px;
+}
+
+/* ========================================
+   START MENU STYLES
+   ======================================== */
+
+.start-menu {
+  position: fixed;
+  bottom: var(--taskbar-height);
+  left: 0;
+  width: 200px;
+  background: var(--win-gray);
+  display: flex;
+  z-index: 1000;
+}
+
+.start-menu-sidebar {
+  width: 24px;
+  background: linear-gradient(180deg, #808080, #000080);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 4px;
+}
+
+.start-menu-sidebar span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  color: var(--win-white);
+  font-weight: bold;
+  font-size: 18px;
+  letter-spacing: 4px;
+  text-shadow: 1px 1px 0 var(--win-black);
+}
+
+.start-menu-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.menu-item:hover {
+  background: var(--win-navy);
+  color: var(--win-white);
+}
+
+.menu-item .icon {
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+}
+
+.menu-divider {
+  height: 2px;
+  background: var(--border-dark);
+  border-bottom: 1px solid var(--border-light);
+  margin: 4px 4px;
+}
+
+/* ========================================
+   WINDOW STYLES
+   ======================================== */
+
+.window {
+  position: absolute;
+  background: var(--win-gray);
+  min-width: 200px;
+  min-height: 100px;
+  display: flex;
+  flex-direction: column;
+}
+
+.window-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  background: var(--win-title-active);
+  color: var(--win-white);
+  font-weight: bold;
+  font-size: 11px;
+  height: var(--titlebar-height);
+  cursor: move;
+}
+
+.window-titlebar.inactive {
+  background: var(--win-title-inactive);
+}
+
+.window-titlebar .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.window-title {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.window-controls {
+  display: flex;
+  gap: 2px;
+}
+
+.window-btn {
+  width: 16px;
+  height: 14px;
+  background: var(--win-gray);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: bold;
+  font-family: "Marlett", sans-serif;
+  cursor: pointer;
+}
+
+.window-btn:active {
+  border-color: var(--border-darker) var(--border-light) var(--border-light) var(--border-darker);
+  padding-top: 1px;
+  padding-left: 1px;
+}
+
+.window-content {
+  flex: 1;
+  background: var(--win-white);
+  margin: 2px;
+  overflow: auto;
+}
+
+/* ========================================
+   UTILITY CLASSES
+   ======================================== */
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
