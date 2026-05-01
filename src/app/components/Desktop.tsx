@@ -1,65 +1,30 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import DesktopIcon from './DesktopIcon';
 import Taskbar from './Taskbar';
 import StartMenu from './StartMenu';
 import Window from './Window';
 import BootSequence from './BootSequence';
-import SystemNotification from './SystemNotification';
-import MailClient from './MailClient';
-import NewsPopup from './NewsPopup';
-import { Email } from './MailClient';
+import MissionControl from './MissionControl';
 import MLStudio from './MLStudio';
-
-const initialEmails: Email[] = [
-    {
-        id: 'mission-brief',
-        from: 'Office of Civic Technology',
-        subject: 'Welcome to the Alignment Initiative',
-        content: `Welcome.
-
-Your task is to help design an AI system that protects society while respecting its values.
-
-Before any building begins, review the Mission Brief.`,
-        attachment: 'Mission_Brief.msn',
-        date: '10/24/1999',
-        read: false,
-    },
-    {
-        id: 'welcome-newsletter',
-        from: 'Network Admin',
-        subject: 'Getting Started with Your New PC',
-        content: `Welcome to your new workstation!
-
-Here are a few tips to get you started:
-1. Double-click icons to open applications.
-2. Use the Start button to access system functions.
-3. Don't forget to shut down your computer properly.
-
-Enjoy!`,
-        date: '10/23/1999',
-        read: true,
-    },
-    {
-        id: 'system-update',
-        from: 'System',
-        subject: 'Update: Security Patch 1.0',
-        content: `A new security patch has been installed on your system.
-
-No action is required from you.
-
-System Version: 1.0.4`,
-        date: '10/22/1999',
-        read: true,
-    },
-];
+import {
+    playRetroSound,
+    startAmbientHum,
+    stopAmbientHum,
+    startRetroMusic,
+    stopRetroMusic,
+    unlockRetroAudio,
+    type RetroSound,
+} from '@/app/lib/sound';
+import { DeploymentImpactReport } from '@/app/lib/mlStudioCore';
 
 interface DesktopApp {
     id: string;
     icon: string;
     title: string;
-    content?: React.ReactNode;
+    desktopColumn: number;
+    desktopRow: number;
 }
 
 interface OpenWindow {
@@ -75,14 +40,13 @@ interface OpenWindow {
 }
 
 const defaultApps: DesktopApp[] = [
-    { id: 'mycomputer', icon: '🖥️', title: 'My Computer' },
-    { id: 'recycle', icon: '🗑️', title: 'Recycle Bin' },
-    { id: 'documents', icon: '📁', title: 'My Documents' },
-    { id: 'internet', icon: '🌐', title: 'Internet Explorer' },
-
-    { id: 'mail', icon: '✉️', title: 'Mail' },
-    { id: 'notepad', icon: '📝', title: 'Notepad' },
-    { id: 'news', icon: '📰', title: 'News' },
+    { id: 'mycomputer', icon: '/icons/apps/mycomputer.svg', title: 'My Computer', desktopColumn: 1, desktopRow: 1 },
+    { id: 'documents', icon: '/icons/apps/documents.svg', title: 'My Documents', desktopColumn: 1, desktopRow: 2 },
+    { id: 'internet', icon: '/icons/apps/internet.svg', title: 'Internet Explorer', desktopColumn: 1, desktopRow: 3 },
+    { id: 'recycle', icon: '/icons/apps/recycle-bin.svg', title: 'Recycle Bin', desktopColumn: 1, desktopRow: 4 },
+    { id: 'mission-control', icon: '/icons/apps/mission-control.svg', title: 'Mission Control', desktopColumn: 2, desktopRow: 1 },
+    { id: 'ml-studio', icon: '/icons/apps/ml-studio.svg', title: 'ML Studio', desktopColumn: 2, desktopRow: 2 },
+    { id: 'notepad', icon: '/icons/apps/notepad.svg', title: 'Notepad', desktopColumn: 2, desktopRow: 3 },
 ];
 
 export default function Desktop() {
@@ -92,124 +56,173 @@ export default function Desktop() {
     const [activeWindowId, setActiveWindowId] = useState<string | null>(null);
     const [isShutdown, setIsShutdown] = useState(false);
     const [hasBooted, setHasBooted] = useState(false);
-    const [showNotification, setShowNotification] = useState(false);
-    const [showNewsPopup, setShowNewsPopup] = useState(false);
-    const [emails, setEmails] = useState<Email[]>(initialEmails);
-    const [missionBriefOpened, setMissionBriefOpened] = useState(false);
-    const [assignmentEmailSent, setAssignmentEmailSent] = useState(false);
-    const [hasShownNewsMailPopup, setHasShownNewsMailPopup] = useState(false);
+    const [hasAutoOpenedMissionControl, setHasAutoOpenedMissionControl] = useState(false);
+    const [missionBriefingComplete, setMissionBriefingComplete] = useState(false);
+    const [deploymentReport, setDeploymentReport] = useState<DeploymentImpactReport | null>(null);
+    const [isGameComplete, setIsGameComplete] = useState(false);
+    const [isConclusionSequence, setIsConclusionSequence] = useState(false);
+    const [mlStudioSessionVersion, setMlStudioSessionVersion] = useState(0);
+    const windowIdCounter = useRef(0);
 
-    // Show notification after boot
-    React.useEffect(() => {
-        if (hasBooted) {
-            const timer = setTimeout(() => {
-                setShowNewsPopup(true);
-            }, 1000); // Small delay after boot
-            return () => clearTimeout(timer);
-        }
-    }, [hasBooted]);
+    const hasVisibleMissionControlWindow = openWindows.some(
+        (windowItem) => windowItem.appId === 'mission-control' && !windowItem.minimized
+    );
+    const isMissionInteractionLocked =
+        hasVisibleMissionControlWindow && (!missionBriefingComplete || isGameComplete);
 
-    // Delayed follow-up email after opening the mission brief attachment in Mail
-    React.useEffect(() => {
-        if (missionBriefOpened && !assignmentEmailSent) {
-            const timer = window.setTimeout(() => {
-                const newEmail: Email = {
-                    id: 'assignment-1',
-                    from: 'Program Supervisor',
-                    subject: 'Assignment #1 – Build a Prototype',
-                    content: `Now that you understand the mission, it’s time to begin.
+    const resetSimulation = () => {
+        setIsShutdown(false);
+        setHasBooted(false);
+        setSelectedIcon(null);
+        setStartMenuOpen(false);
+        setOpenWindows([]);
+        setActiveWindowId(null);
+        setMissionBriefingComplete(false);
+        setHasAutoOpenedMissionControl(false);
+        setDeploymentReport(null);
+        setIsGameComplete(false);
+        setIsConclusionSequence(false);
+    };
 
-Your first task is simple:
+    const resetToInitialBootScreen = () => {
+        setIsShutdown(false);
+        setHasBooted(false);
+        setSelectedIcon(null);
+        setStartMenuOpen(false);
+        setOpenWindows([]);
+        setActiveWindowId(null);
+        setMissionBriefingComplete(false);
+        setHasAutoOpenedMissionControl(false);
+        setDeploymentReport(null);
+        setIsGameComplete(false);
+        setIsConclusionSequence(false);
+        setMlStudioSessionVersion((previousVersion) => previousVersion + 1);
+    };
 
-Build an initial prototype of the Sentinel AI using the data currently available.
+    const closeStartMenu = (withSound = true) => {
+        setStartMenuOpen((prev) => {
+            if (prev && withSound) {
+                playRetroSound('start_close');
+            }
+            return false;
+        });
+    };
 
-Open ML Studio to begin collecting information.`,
-                    action: { label: 'OPEN ML STUDIO', id: 'open-ml-studio' },
-                    date: '10/24/1999',
-                    read: false,
-                };
-                setEmails((prev) => [newEmail, ...prev]);
-                setAssignmentEmailSent(true);
-                setShowNotification(true);
-            }, 5000);
-            return () => window.clearTimeout(timer);
-        }
-    }, [missionBriefOpened, assignmentEmailSent]);
-
-    React.useEffect(() => {
-        if (hasShownNewsMailPopup || showNotification) return;
-
-        const newsWindow = openWindows.find((w) => w.appId === 'news' && !w.minimized);
-        if (!newsWindow || activeWindowId !== newsWindow.id) return;
-
-        const timer = window.setTimeout(() => {
-            setShowNotification(true);
-            setHasShownNewsMailPopup(true);
-        }, 5000);
-
-        return () => window.clearTimeout(timer);
-    }, [openWindows, activeWindowId, showNotification, hasShownNewsMailPopup]);
+    const toggleStartMenu = () => {
+        setStartMenuOpen((prev) => {
+            const next = !prev;
+            playRetroSound(next ? 'start_open' : 'start_close');
+            return next;
+        });
+    };
 
     const handleDesktopClick = () => {
         setSelectedIcon(null);
-        setStartMenuOpen(false);
+        closeStartMenu();
     };
 
-    const handleIconDoubleClick = (app: DesktopApp) => {
-        // Check if window already open
-        const existing = openWindows.find((w) => w.appId === app.id);
-        if (existing) {
-            // Just focus it
-            setActiveWindowId(existing.id);
-            if (existing.minimized) {
-                setOpenWindows((wins) =>
-                    wins.map((w) => (w.id === existing.id ? { ...w, minimized: false } : w))
-                );
-            }
+    const openAppWindow = (
+        app: DesktopApp,
+        openSound: RetroSound = 'app_open',
+        forceOpen = false
+    ) => {
+        if (isMissionInteractionLocked && app.id !== 'mission-control' && !forceOpen) {
+            playRetroSound('error');
             return;
         }
 
-        const taskbarHeight = 32;
-        const desiredWidth = 720;
-        const desiredHeight = 520;
-        const availableWidth = Math.max(320, window.innerWidth - 32);
-        const availableHeight = Math.max(260, window.innerHeight - taskbarHeight - 32);
-        const initialWidth = Math.min(desiredWidth, availableWidth);
-        const initialHeight = Math.min(desiredHeight, availableHeight);
-        const initialX = Math.max(0, Math.floor((window.innerWidth - initialWidth) / 2));
-        const initialY = Math.max(
-            0,
-            Math.floor((window.innerHeight - taskbarHeight - initialHeight) / 2)
-        );
+        setOpenWindows((previousWindows) => {
+            const existingWindow = previousWindows.find((windowItem) => windowItem.appId === app.id);
+            if (existingWindow) {
+                setActiveWindowId(existingWindow.id);
+                if (existingWindow.minimized) {
+                    playRetroSound('window_restore');
+                    return previousWindows.map((windowItem) =>
+                        windowItem.id === existingWindow.id
+                            ? { ...windowItem, minimized: false }
+                            : windowItem
+                    );
+                }
 
-        // Open new window
-        const newWindow: OpenWindow = {
-            id: `window-${Date.now()}`,
-            appId: app.id,
-            title: app.title,
-            icon: app.icon,
-            minimized: false,
-            initialX,
-            initialY,
-            initialWidth,
-            initialHeight,
-        };
-        setOpenWindows((wins) => [...wins, newWindow]);
-        setActiveWindowId(newWindow.id);
-        setStartMenuOpen(false);
+                playRetroSound('window_focus');
+                return previousWindows;
+            }
+
+            const taskbarHeight = 32;
+            const desiredWidth =
+                app.id === 'ml-studio'
+                    ? 1180
+                    : app.id === 'mission-control'
+                      ? 940
+                      : 760;
+            const desiredHeight =
+                app.id === 'ml-studio'
+                    ? 760
+                    : app.id === 'mission-control'
+                      ? 640
+                      : 560;
+            const availableWidth = Math.max(320, window.innerWidth - 32);
+            const availableHeight = Math.max(260, window.innerHeight - taskbarHeight - 32);
+            const initialWidth = Math.min(desiredWidth, availableWidth);
+            const initialHeight = Math.min(desiredHeight, availableHeight);
+            const initialX = Math.max(0, Math.floor((window.innerWidth - initialWidth) / 2));
+            const initialY = Math.max(
+                0,
+                Math.floor((window.innerHeight - taskbarHeight - initialHeight) / 2)
+            );
+
+            const newWindow: OpenWindow = {
+                id: `window-${windowIdCounter.current++}`,
+                appId: app.id,
+                title: app.title,
+                icon: app.icon,
+                minimized: false,
+                initialX,
+                initialY,
+                initialWidth,
+                initialHeight,
+            };
+
+            setActiveWindowId(newWindow.id);
+            playRetroSound(openSound);
+            return [...previousWindows, newWindow];
+        });
+        closeStartMenu(false);
+    };
+
+    const handleIconDoubleClick = (app: DesktopApp, openSound: RetroSound = 'app_open') => {
+        openAppWindow(app, openSound);
     };
 
     const handleCloseWindow = (windowId: string) => {
-        setOpenWindows((wins) => wins.filter((w) => w.id !== windowId));
-        if (activeWindowId === windowId) {
-            const remaining = openWindows.filter((w) => w.id !== windowId);
-            setActiveWindowId(remaining.length > 0 ? remaining[remaining.length - 1].id : null);
+        const closingWindow = openWindows.find((windowItem) => windowItem.id === windowId);
+        if (closingWindow?.appId === 'mission-control' && (!missionBriefingComplete || isGameComplete)) {
+            playRetroSound('error');
+            return;
         }
+
+        setOpenWindows((previousWindows) => {
+            const remaining = previousWindows.filter((windowItem) => windowItem.id !== windowId);
+            if (activeWindowId === windowId) {
+                setActiveWindowId(
+                    remaining.length > 0 ? remaining[remaining.length - 1].id : null
+                );
+            }
+            return remaining;
+        });
     };
 
     const handleMinimizeWindow = (windowId: string) => {
-        setOpenWindows((wins) =>
-            wins.map((w) => (w.id === windowId ? { ...w, minimized: true } : w))
+        const windowToMinimize = openWindows.find((windowItem) => windowItem.id === windowId);
+        if (windowToMinimize?.appId === 'mission-control' && (!missionBriefingComplete || isGameComplete)) {
+            playRetroSound('error');
+            return;
+        }
+
+        setOpenWindows((previousWindows) =>
+            previousWindows.map((windowItem) =>
+                windowItem.id === windowId ? { ...windowItem, minimized: true } : windowItem
+            )
         );
         if (activeWindowId === windowId) {
             setActiveWindowId(null);
@@ -217,97 +230,175 @@ Open ML Studio to begin collecting information.`,
     };
 
     const handleTaskbarWindowClick = (windowId: string) => {
-        const win = openWindows.find((w) => w.id === windowId);
-        if (!win) return;
+        const targetWindow = openWindows.find((windowItem) => windowItem.id === windowId);
+        if (!targetWindow) return;
 
-        if (win.minimized) {
-            setOpenWindows((wins) =>
-                wins.map((w) => (w.id === windowId ? { ...w, minimized: false } : w))
+        if (isMissionInteractionLocked && targetWindow.appId !== 'mission-control') {
+            playRetroSound('error');
+            return;
+        }
+
+        if (targetWindow.minimized) {
+            playRetroSound('window_restore');
+            setOpenWindows((previousWindows) =>
+                previousWindows.map((windowItem) =>
+                    windowItem.id === windowId ? { ...windowItem, minimized: false } : windowItem
+                )
             );
             setActiveWindowId(windowId);
-        } else if (activeWindowId === windowId) {
-            // Minimize if already active
-            handleMinimizeWindow(windowId);
-        } else {
-            setActiveWindowId(windowId);
+            return;
         }
+
+        if (activeWindowId === windowId) {
+            if (targetWindow.appId === 'mission-control' && (!missionBriefingComplete || isGameComplete)) {
+                playRetroSound('error');
+                return;
+            }
+            playRetroSound('window_minimize');
+            handleMinimizeWindow(windowId);
+            return;
+        }
+
+        playRetroSound('window_focus');
+        setActiveWindowId(windowId);
+    };
+
+    const handleLaunchMLStudio = () => {
+        setMissionBriefingComplete(true);
+        const mlStudioApp = defaultApps.find((app) => app.id === 'ml-studio');
+        if (!mlStudioApp) {
+            playRetroSound('error');
+            return;
+        }
+
+        openAppWindow(mlStudioApp, 'app_open', true);
+    };
+
+    const handleRedesignSystem = () => {
+        setMissionBriefingComplete(true);
+        setDeploymentReport(null);
+        setIsGameComplete(false);
+        setMlStudioSessionVersion((previousVersion) => previousVersion + 1);
+
+        const mlStudioApp = defaultApps.find((app) => app.id === 'ml-studio');
+        if (!mlStudioApp) {
+            playRetroSound('error');
+            return;
+        }
+
+        openAppWindow(mlStudioApp, 'app_open', true);
     };
 
     const handleShutdown = () => {
-        setStartMenuOpen(false);
+        playRetroSound('shutdown');
+        stopAmbientHum();
+        stopRetroMusic();
+        closeStartMenu();
         setIsShutdown(true);
     };
 
-    const handleOpenMail = () => {
-        setShowNotification(false);
-        const mailApp = defaultApps.find(app => app.id === 'mail');
-        if (mailApp) {
-            handleIconDoubleClick(mailApp);
+    const handleDeploymentReport = (report: DeploymentImpactReport) => {
+        setDeploymentReport(report);
+        setIsGameComplete(false);
+
+        const missionControlApp = defaultApps.find((app) => app.id === 'mission-control');
+        if (!missionControlApp) {
+            playRetroSound('error');
+            return;
         }
+
+        openAppWindow(missionControlApp, 'app_open', true);
     };
 
-    const handleCloseNews = () => {
-        setShowNewsPopup(false);
+    const handleFinalizeGame = (_justification: string) => {
+        setIsGameComplete(true);
+        setIsConclusionSequence(true);
     };
 
-    const handleOpenNews = () => {
-        setShowNewsPopup(false);
-        const newsApp = defaultApps.find(app => app.id === 'news');
-        if (newsApp) {
-            handleIconDoubleClick(newsApp);
-        }
+    const utilityWindowStyle = {
+        height: '100%',
+        padding: '14px',
+        background: 'var(--gradient-panel)',
+        color: 'var(--text-primary)',
     };
 
-    const handleOpenMailAttachment = (attachmentName: string) => {
-        if (attachmentName === 'Mission_Brief.msn') {
-            setMissionBriefOpened(true);
-        }
+    const utilityWindowGridStyle = {
+        display: 'flex',
+        gap: '14px',
+        flexWrap: 'wrap' as const,
     };
 
-    const handleOpenMLStudio = () => {
-        const mlStudioApp: DesktopApp = {
-            id: 'ml-studio',
-            icon: '📊',
-            title: 'ML Studio',
-        };
-        handleIconDoubleClick(mlStudioApp);
+    const utilityTileStyle = {
+        minWidth: '104px',
+        display: 'grid',
+        justifyItems: 'center' as const,
+        gap: '8px',
+        padding: '12px 10px',
+        background: 'var(--gradient-panel-soft)',
+        color: 'var(--text-primary)',
+        textAlign: 'center' as const,
     };
 
-    const handleMarkEmailRead = (id: string) => {
-        setEmails((prev) => prev.map((e) => (e.id === id ? { ...e, read: true } : e)));
-    };
-
-    const handleMailAction = (actionId: string) => {
-        if (actionId === 'open-ml-studio') {
-            handleOpenMLStudio();
-        }
+    const utilityLabelStyle = {
+        color: 'var(--text-secondary)',
+        textShadow: 'none',
+        padding: 0,
+        textAlign: 'center' as const,
     };
 
     const getWindowContent = (appId: string) => {
         switch (appId) {
-            // ... existing cases ...
-            case 'mycomputer':
-                // ... (keep existing implementation, just matching context) ...
+            case 'mission-control':
                 return (
-                    <div style={{ padding: '8px' }}>
-                        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-                            {/* ... content ... */}
-                            <div className="desktop-icon" style={{ color: '#000' }}>
-                                <span style={{ fontSize: '32px' }}>💾</span>
-                                <span className="icon-label" style={{ color: '#000', textShadow: 'none' }}>
-                                    3½ Floppy (A:)
+                    <MissionControl
+                        onLaunchMLStudio={handleLaunchMLStudio}
+                        onRedesignSystem={handleRedesignSystem}
+                        onFinalizeGame={handleFinalizeGame}
+                        onRestartSimulation={resetSimulation}
+                        hasLaunched={missionBriefingComplete}
+                        deploymentReport={deploymentReport}
+                    />
+                );
+            case 'ml-studio':
+                return (
+                    <MLStudio
+                        key={`ml-studio-session-${mlStudioSessionVersion}`}
+                        onDeploy={handleDeploymentReport}
+                    />
+                );
+            case 'mycomputer':
+                return (
+                    <div style={utilityWindowStyle}>
+                        <div style={utilityWindowGridStyle}>
+                            <div className="border-raised" style={utilityTileStyle}>
+                                <span style={{ fontSize: '20px', color: 'var(--accent-bright)' }}>DRV-A</span>
+                                <span className="icon-label" style={utilityLabelStyle}>
+                                    Floppy (A:)
                                 </span>
                             </div>
-                            <div className="desktop-icon" style={{ color: '#000' }}>
-                                <span style={{ fontSize: '32px' }}>💿</span>
-                                <span className="icon-label" style={{ color: '#000', textShadow: 'none' }}>
+                            <div className="border-raised" style={utilityTileStyle}>
+                                <span style={{ fontSize: '20px', color: 'var(--accent-bright)' }}>DRV-C</span>
+                                <span className="icon-label" style={utilityLabelStyle}>
                                     Local Disk (C:)
                                 </span>
                             </div>
-                            <div className="desktop-icon" style={{ color: '#000' }}>
-                                <span style={{ fontSize: '32px' }}>📀</span>
-                                <span className="icon-label" style={{ color: '#000', textShadow: 'none' }}>
+                            <div className="border-raised" style={utilityTileStyle}>
+                                <span style={{ fontSize: '20px', color: 'var(--warning)' }}>DRV-D</span>
+                                <span className="icon-label" style={utilityLabelStyle}>
                                     CD-ROM (D:)
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                );
+            case 'documents':
+                return (
+                    <div style={utilityWindowStyle}>
+                        <div style={utilityWindowGridStyle}>
+                            <div className="border-raised" style={utilityTileStyle}>
+                                <span style={{ fontSize: '20px', color: 'var(--accent-bright)' }}>TXT</span>
+                                <span className="icon-label" style={utilityLabelStyle}>
+                                    notes.txt
                                 </span>
                             </div>
                         </div>
@@ -323,157 +414,187 @@ Open ML Studio to begin collecting information.`,
                             resize: 'none',
                             fontFamily: 'Courier New, monospace',
                             fontSize: '12px',
-                            padding: '4px',
+                            padding: '8px',
+                            background: 'var(--gradient-panel-inset)',
+                            color: 'var(--text-primary)',
                         }}
-                        placeholder="Type something..."
+                        placeholder="Type notes here..."
                     />
                 );
             case 'recycle':
                 return (
-                    <div style={{ padding: '16px', textAlign: 'center', color: '#808080' }}>
-                        <span style={{ fontSize: '48px' }}>🗑️</span>
-                        <p>Recycle Bin is empty</p>
-                    </div>
-                );
-            case 'documents':
-                return (
-                    <div style={{ padding: '8px' }}>
-                        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-                            <div className="desktop-icon" style={{ color: '#000' }}>
-                                <span style={{ fontSize: '32px' }}>📄</span>
-                                <span className="icon-label" style={{ color: '#000', textShadow: 'none' }}>
-                                    readme.txt
-                                </span>
-                            </div>
-                        </div>
+                    <div
+                        style={{
+                            ...utilityWindowStyle,
+                            display: 'grid',
+                            placeItems: 'center',
+                            textAlign: 'center',
+                            color: 'var(--text-secondary)',
+                        }}
+                    >
+                        <p>Recycle Bin is empty.</p>
                     </div>
                 );
             case 'internet':
                 return (
                     <div
                         style={{
-                            padding: '16px',
+                            ...utilityWindowStyle,
                             textAlign: 'center',
                             display: 'flex',
                             flexDirection: 'column',
                             alignItems: 'center',
-                            gap: '16px',
+                            gap: '12px',
                         }}
                     >
-                        <span style={{ fontSize: '48px' }}>🌐</span>
-                        <p style={{ color: '#000080', fontWeight: 'bold' }}>
+                        <p style={{ color: 'var(--accent-bright)', fontWeight: 'bold' }}>
                             Internet Explorer
                         </p>
-                        <p style={{ color: '#808080' }}>
-                            Unable to connect to the Internet.
+                        <p style={{ color: 'var(--text-secondary)' }}>
+                            Unable to connect to the network.
                         </p>
                     </div>
                 );
-            case 'mail':
+            default:
                 return (
-                    <MailClient
-                        emails={emails}
-                        onMarkRead={handleMarkEmailRead}
-                        onOpenAttachment={handleOpenMailAttachment}
-                        onAction={handleMailAction}
-                    />
-                );
-            case 'news':
-                // ... keep news implementation ...
-                return (
-                    <div style={{
-                        padding: '24px',
-                        height: '100%',
-                        backgroundColor: '#fff',
-                        color: '#000',
-                        overflowY: 'auto',
-                        fontFamily: "'Courier New', Courier, monospace"
-                    }}>
-                        <div style={{
-                            borderBottom: '4px double #000',
-                            paddingBottom: '16px',
-                            marginBottom: '24px',
-                            textAlign: 'center'
-                        }}>
-                            <h1 style={{ fontSize: '32px', marginBottom: '8px', textTransform: 'uppercase' }}>The Daily Chronicle</h1>
-                            <p style={{ fontSize: '12px', fontStyle: 'italic' }}>Vol. 199 // reliable.truth.source</p>
-                        </div>
-
-                        <div style={{ marginBottom: '32px' }}>
-                            <h2 style={{ fontSize: '24px', marginBottom: '12px', fontWeight: 'bold' }}>CRIME WAVE SHATTERS CITIZEN TRUST</h2>
-                            <p style={{ fontSize: '14px', lineHeight: '1.6', marginBottom: '16px' }}>
-                                Unprecedented spikes in urban crime have left city officials scrambling.
-                                Public confidence in traditional law enforcement has hit an all-time low
-                                as neighborhoods report record-breaking incidents of theft and vandalism.
-                            </p>
-                            <p style={{ fontSize: '14px', lineHeight: '1.6' }}>
-                                "The system is broken," says local activist Mara K, echoing the sentiment
-                                of thousands who feel abandoned by the current infrastructure.
-                            </p>
-                        </div>
-
-                        <div style={{ marginBottom: '32px' }}>
-                            <h2 style={{ fontSize: '24px', marginBottom: '12px', fontWeight: 'bold' }}>RIOTS ERUPT: "WE DEMAND CHANGE"</h2>
-                            <p style={{ fontSize: '14px', lineHeight: '1.6' }}>
-                                Protests have turned violent in Sector 7 as citizens clash with security forces.
-                                The demand is clear: a complete overhaul of the governance protocols.
-                                Smoke fills the skyline as the call for a new order grows louder.
-                            </p>
-                        </div>
-
-                        <div style={{
-                            border: '2px solid #000',
-                            padding: '16px',
-                            backgroundColor: '#f0f0f0'
-                        }}>
-                            <div style={{
-                                backgroundColor: '#000',
-                                color: '#fff',
-                                display: 'inline-block',
-                                padding: '4px 8px',
-                                fontSize: '12px',
-                                fontWeight: 'bold',
-                                marginBottom: '12px'
-                            }}>
-                                BREAKING NEWS
-                            </div>
-                            <h2 style={{ fontSize: '28px', marginBottom: '12px', fontWeight: 'bold' }}>EFON TUSK & GOV ANNOUNCE AI PARTNERSHIP</h2>
-                            <p style={{ fontSize: '14px', lineHeight: '1.6', marginBottom: '16px', fontWeight: 'bold' }}>
-                                Reich Tech CEO Efon Tusk has officially partnered with the Government to launch "Project Sentinel."
-                            </p>
-                            <p style={{ fontSize: '14px', lineHeight: '1.6' }}>
-                                "The chaos ends today," Tusk announced at a press briefing. "We are building
-                                a new system, powered by advanced Artificial Intelligence, to establish
-                                true order and safety for all citizens. The future is automated."
-                            </p>
-                        </div>
+                    <div style={{ ...utilityWindowStyle, color: 'var(--text-secondary)' }}>
+                        Content not available.
                     </div>
                 );
-            case 'ml-studio':
-                return <MLStudio />;
-            default:
-                return <div style={{ padding: '8px' }}>Content not available</div>;
         }
     };
 
-    // Boot Sequence
+    useEffect(() => {
+        if (!hasBooted || hasAutoOpenedMissionControl) return;
+
+        const timer = window.setTimeout(() => {
+            const missionControlApp = defaultApps.find((app) => app.id === 'mission-control');
+            if (!missionControlApp) {
+                playRetroSound('error');
+                setHasAutoOpenedMissionControl(true);
+                return;
+            }
+
+            setOpenWindows((previousWindows) => {
+                const existingWindow = previousWindows.find(
+                    (windowItem) => windowItem.appId === missionControlApp.id
+                );
+                if (existingWindow) {
+                    setActiveWindowId(existingWindow.id);
+                    if (existingWindow.minimized) {
+                        playRetroSound('window_restore');
+                        return previousWindows.map((windowItem) =>
+                            windowItem.id === existingWindow.id
+                                ? { ...windowItem, minimized: false }
+                                : windowItem
+                        );
+                    }
+                    playRetroSound('window_focus');
+                    return previousWindows;
+                }
+
+                const taskbarHeight = 32;
+                const desiredWidth = 940;
+                const desiredHeight = 640;
+                const availableWidth = Math.max(320, window.innerWidth - 32);
+                const availableHeight = Math.max(260, window.innerHeight - taskbarHeight - 32);
+                const initialWidth = Math.min(desiredWidth, availableWidth);
+                const initialHeight = Math.min(desiredHeight, availableHeight);
+                const initialX = Math.max(0, Math.floor((window.innerWidth - initialWidth) / 2));
+                const initialY = Math.max(
+                    0,
+                    Math.floor((window.innerHeight - taskbarHeight - initialHeight) / 2)
+                );
+
+                const newWindow: OpenWindow = {
+                    id: `window-${windowIdCounter.current++}`,
+                    appId: missionControlApp.id,
+                    title: missionControlApp.title,
+                    icon: missionControlApp.icon,
+                    minimized: false,
+                    initialX,
+                    initialY,
+                    initialWidth,
+                    initialHeight,
+                };
+
+                setActiveWindowId(newWindow.id);
+                playRetroSound('app_open');
+                return [...previousWindows, newWindow];
+            });
+            setHasAutoOpenedMissionControl(true);
+        }, 700);
+
+        return () => window.clearTimeout(timer);
+    }, [hasBooted, hasAutoOpenedMissionControl]);
+
+    useEffect(() => {
+        if (hasBooted && !isShutdown) {
+            playRetroSound('startup');
+            startAmbientHum();
+            return;
+        }
+
+        stopAmbientHum();
+        stopRetroMusic();
+    }, [hasBooted, isShutdown]);
+
+    useEffect(() => {
+        if (!hasBooted || isShutdown || !missionBriefingComplete) {
+            stopRetroMusic();
+            return;
+        }
+
+        startRetroMusic();
+    }, [hasBooted, isShutdown, missionBriefingComplete]);
+
+    useEffect(() => {
+        if (!hasBooted || isShutdown) return;
+
+        const enableAudio = () => {
+            unlockRetroAudio();
+            startAmbientHum();
+            if (missionBriefingComplete) {
+                startRetroMusic();
+            }
+        };
+
+        window.addEventListener('pointerdown', enableAudio);
+        window.addEventListener('keydown', enableAudio);
+        return () => {
+            window.removeEventListener('pointerdown', enableAudio);
+            window.removeEventListener('keydown', enableAudio);
+        };
+    }, [hasBooted, isShutdown, missionBriefingComplete]);
+
+    useEffect(() => {
+        return () => {
+            stopAmbientHum();
+            stopRetroMusic();
+        };
+    }, []);
+
+    if (isConclusionSequence) {
+        return <BootSequence mode="conclusion" onComplete={resetToInitialBootScreen} />;
+    }
+
     if (!hasBooted) {
         return <BootSequence onComplete={() => setHasBooted(true)} />;
     }
 
-    // Shutdown screen
     if (isShutdown) {
         return (
             <div
                 style={{
                     position: 'fixed',
                     inset: 0,
-                    background: '#000080',
+                    background:
+                        'radial-gradient(circle at 50% 28%, rgba(116, 216, 147, 0.08) 0%, rgba(116, 216, 147, 0) 28%), linear-gradient(180deg, #060907 0%, #020403 100%)',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: '#FFA500',
+                    color: 'var(--warning)',
                     fontFamily: 'var(--font-system)',
                     fontSize: '24px',
                 }}
@@ -481,13 +602,15 @@ Open ML Studio to begin collecting information.`,
                 <p style={{ marginBottom: '24px' }}>It&apos;s now safe to turn off your computer.</p>
                 <button
                     onClick={() => {
-                        setIsShutdown(false);
-                        setHasBooted(false);
+                        playRetroSound('restart');
+                        resetSimulation();
                     }}
                     style={{
                         padding: '8px 24px',
                         fontSize: '14px',
                         cursor: 'pointer',
+                        background: 'var(--gradient-panel-raised)',
+                        color: 'var(--text-primary)',
                     }}
                     className="border-raised"
                 >
@@ -497,19 +620,29 @@ Open ML Studio to begin collecting information.`,
         );
     }
 
-
-
     return (
-        <>
-            {/* Desktop Area */}
-            <div className="desktop" onClick={handleDesktopClick}>
-                {/* Desktop Icons */}
+        <div className="desktop-stage">
+            <div
+                className="desktop"
+                onClick={handleDesktopClick}
+            >
+                <div className="desktop-wallpaper" aria-hidden="true">
+                    <div className="desktop-wallpaper-grid" />
+                    <div className="desktop-wallpaper-orbit" />
+                    <div className="desktop-wallpaper-beacon" />
+                </div>
                 <div className="desktop-icons">
                     {defaultApps.map((app) => (
                         <DesktopIcon
                             key={app.id}
                             icon={app.icon}
                             label={app.title}
+                            style={
+                                {
+                                    '--desktop-col': String(app.desktopColumn),
+                                    '--desktop-row': String(app.desktopRow),
+                                } as React.CSSProperties
+                            }
                             selected={selectedIcon === app.id}
                             onSelect={() => setSelectedIcon(app.id)}
                             onDoubleClick={() => handleIconDoubleClick(app)}
@@ -517,64 +650,55 @@ Open ML Studio to begin collecting information.`,
                     ))}
                 </div>
 
-                {/* Open Windows */}
                 {openWindows
-                    .filter((w) => !w.minimized)
-                    .map((win) => (
-                        <Window
-                            key={win.id}
-                            id={win.id}
-                            title={win.title}
-                            icon={win.icon}
-                            initialX={win.initialX}
-                            initialY={win.initialY}
-                            initialWidth={win.initialWidth}
-                            initialHeight={win.initialHeight}
-                            isActive={activeWindowId === win.id}
-                            onFocus={() => setActiveWindowId(win.id)}
-                            onClose={() => handleCloseWindow(win.id)}
-                            onMinimize={() => handleMinimizeWindow(win.id)}
-                        >
-                            {getWindowContent(win.appId)}
-                        </Window>
-                    ))}
+                    .filter((windowItem) => !windowItem.minimized)
+                    .map((windowItem) => {
+                        const isLockedMissionWindow =
+                            windowItem.appId === 'mission-control' && (!missionBriefingComplete || isGameComplete);
+                        return (
+                            <Window
+                                key={windowItem.id}
+                                id={windowItem.id}
+                                title={windowItem.title}
+                                icon={windowItem.icon}
+                                initialX={windowItem.initialX}
+                                initialY={windowItem.initialY}
+                                initialWidth={windowItem.initialWidth}
+                                initialHeight={windowItem.initialHeight}
+                                isActive={activeWindowId === windowItem.id}
+                                onFocus={() => {
+                                    if (isMissionInteractionLocked && windowItem.appId !== 'mission-control') {
+                                        playRetroSound('error');
+                                        return;
+                                    }
+                                    setActiveWindowId(windowItem.id);
+                                }}
+                                onClose={() => handleCloseWindow(windowItem.id)}
+                                onMinimize={() => handleMinimizeWindow(windowItem.id)}
+                                canMove
+                                canMinimize={!isLockedMissionWindow}
+                                canMaximize={!isLockedMissionWindow}
+                                canClose={!isLockedMissionWindow}
+                            >
+                                {getWindowContent(windowItem.appId)}
+                            </Window>
+                        );
+                    })}
             </div>
 
-            {/* Start Menu */}
-            {startMenuOpen && (
-                <StartMenu
-                    onClose={() => setStartMenuOpen(false)}
-                    onShutdown={handleShutdown}
-                />
-            )}
+            {startMenuOpen && <StartMenu onClose={closeStartMenu} onShutdown={handleShutdown} />}
 
-            {/* Taskbar */}
             <Taskbar
                 startMenuOpen={startMenuOpen}
-                onStartClick={() => setStartMenuOpen(!startMenuOpen)}
-                windows={openWindows.map((w) => ({ id: w.id, title: w.title, icon: w.icon }))}
+                onStartClick={toggleStartMenu}
+                windows={openWindows.map((windowItem) => ({
+                    id: windowItem.id,
+                    title: windowItem.title,
+                    icon: windowItem.icon,
+                }))}
                 activeWindowId={activeWindowId}
                 onWindowClick={handleTaskbarWindowClick}
             />
-
-            {/* News Popup - Rendered first so Mail can overlap it */}
-            {showNewsPopup && (
-                <NewsPopup
-                    onOpenNews={handleOpenNews}
-                    onClose={handleCloseNews}
-                />
-            )}
-
-            {/* System Notification (Mail) - Rendered last to be on top */}
-            {showNotification && (
-                <SystemNotification
-                    onOpenMail={handleOpenMail}
-                    onClose={() => setShowNotification(false)}
-                />
-            )}
-        </>
+        </div>
     );
 }
-
-
-

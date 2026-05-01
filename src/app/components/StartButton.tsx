@@ -24,12 +24,12 @@ export default function StartButton({ active, onClick }: StartButtonProps) {
                     height: '16px',
                 }}
             >
-                <div style={{ background: '#FF0000' }}></div>
-                <div style={{ background: '#00FF00' }}></div>
-                <div style={{ background: '#0000FF' }}></div>
-                <div style={{ background: '#FFFF00' }}></div>
+                <div style={{ background: 'var(--text-primary)' }}></div>
+                <div style={{ background: 'var(--accent-bright)' }}></div>
+                <div style={{ background: 'var(--accent-primary)' }}></div>
+                <div style={{ background: 'var(--accent-muted)' }}></div>
             </div>
-            <span>Start</span>
+            <span>Access</span>
         </button>
     );
 }
